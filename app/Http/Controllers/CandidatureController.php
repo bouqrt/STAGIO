@@ -27,7 +27,8 @@ class CandidatureController extends Controller
             return back()->with('error', 'You already applied to this offer.');
         }
 
-        $cvPath = $request->file('cv')->store('cvs', 'public');
+        $cvPath = $request->file('cv')->store('cvs', 'local');
+        abort_unless($cvPath, 500, 'Unable to store the CV.');
 
         Candidature::create([
             'user_id' => auth()->id(),
@@ -74,12 +75,17 @@ class CandidatureController extends Controller
             $query->where('entreprise_id', $entrepriseId);
         })->findOrFail($id);
 
-        if (! $candidature->cv || ! Storage::disk('public')->exists($candidature->cv)) {
-            abort(404);
+        abort_unless($candidature->cv, 404);
+
+        // Older applications still reference files on the public disk.
+        $disk = Storage::disk('local');
+        if (! $disk->exists($candidature->cv)) {
+            $disk = Storage::disk('public');
+            abort_unless($disk->exists($candidature->cv), 404);
         }
 
-        $path = Storage::disk('public')->path($candidature->cv);
-        $mimeType = Storage::disk('public')->mimeType($candidature->cv) ?? 'application/octet-stream';
+        $path = $disk->path($candidature->cv);
+        $mimeType = $disk->mimeType($candidature->cv) ?: 'application/octet-stream';
 
         return response()->file($path, [
             'Content-Type' => $mimeType,
