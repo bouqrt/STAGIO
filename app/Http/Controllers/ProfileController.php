@@ -48,9 +48,19 @@ class ProfileController extends Controller
 
         $user = $request->user();
 
+        $files = \App\Models\Candidature::where('user_id', $user->id)
+            ->orWhereHas('offre.entreprise', fn ($q) => $q->where('user_id', $user->id))
+            ->whereNotNull('cv')->pluck('cv')->filter();
         Auth::logout();
 
         $user->delete();
+        foreach ($files as $path) {
+            if (str_starts_with($path, 'cvs/') && !str_contains($path, '..') &&
+                !\App\Models\Candidature::where('cv', $path)->exists()) {
+                \Illuminate\Support\Facades\Storage::disk('local')->delete($path);
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($path);
+            }
+        }
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

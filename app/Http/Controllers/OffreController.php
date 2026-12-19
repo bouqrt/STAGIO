@@ -13,38 +13,64 @@ class OffreController extends Controller
         return view('offres.create');
     }
 
-    // Store a new offer for the connected entreprise.
-    public function store(Request $request)
+    private function fields(Request $request): array
     {
-        $request->validate([
-            'title' => 'required|string|max:255',
-            'description' => 'required|string',
-            'location' => 'required|string|max:255',
-            'type' => 'required|in:stage,alternance',
-        ]);
-
-        $entreprise = auth()->user()->entreprise;
-
-        if (! $entreprise) {
-            return redirect()->route('entreprise.create')->with('error', 'Create your entreprise profile first.');
-        }
-
-        Offre::create([
-            'entreprise_id' => $entreprise->id,
-            'title' => $request->title,
-            'description' => $request->description,
-            'location' => $request->location,
-            'type' => $request->type,
-            'is_published' => true,
-        ]);
-
-        return redirect()->route('offres.index')->with('success', 'Offer created successfully.');
+        return $request->validate([
+            'title'=>'required|string|max:255',
+            'description'=>'required|string|max:10000',
+            'location'=>'required|string|max:255',
+            'type'=>'required|in:stage,alternance',
+            'is_published'=>'sometimes|boolean',
+        ]) + ['is_published'=>true];
     }
 
+    public function store(Request $request)
+    {
+        $company = $request->user()->entreprise;
+        if (!$company) {
+            return redirect()->route('entreprise.create')->with('error','Complétez votre profil entreprise.');
+        }
+        $company->offres()->create($this->fields($request));
+        return redirect()->route('offres.index')->with('success','Offre créée.');
+    }
+
+    private function authorizeOwner(Offre $offre): void
+    {
+        abort_unless($offre->entreprise_id == auth()->user()->entreprise?->id, 404);
+    }
+
+    public function edit(Offre $offre)
+    {
+        $this->authorizeOwner($offre);
+        return view('offres.create', compact('offre'));
+    }
+
+    public function update(Request $request, Offre $offre)
+    {
+        $this->authorizeOwner($offre);
+        $offre->update($this->fields($request));
+        return redirect()->route('offres.index')->with('success','Offre mise à jour.');
+    }
+
+    public function destroy(Offre $offre)
+    {
+        $this->authorizeOwner($offre);
+        $deleted = Offre::whereKey($offre)->doesntHave('candidatures')->delete();
+        return $deleted ? back()->with('success','Offre supprimée.') :
+            back()->with('error','Cette offre contient des candidatures. Suspendez sa publication pour conserver le suivi.');
+    }
+
+    public function save(Offre $offre)
+    {
+        abort_unless($offre->is_published, 404);
+        $offre->readers()->toggle([auth()->id()]);
+        return back()->with('success','Favoris mis à jour.');
+    }
 
     public function index(Request $request)
     {
         $filters = $request->validate([
+            'saved'=>'nullable|boolean',
             'q' => 'nullable|string|max:100',
             'location' => 'nullable|string|max:100',
             'type' => 'nullable|in:stage,alternance',
@@ -55,6 +81,10 @@ class OffreController extends Controller
             $query->where('entreprise_id', $request->user()->entreprise?->id);
         } elseif ($request->user()->role !== 'admin') {
             $query->where('is_published', true);
+            $query->withExists(['readers as saved'=>fn ($q)=>$q->where('users.id', auth()->id())]);
+            if ($request->boolean('saved')) {
+                $query->whereHas('readers', fn ($q)=>$q->where('users.id',auth()->id()));
+            }
             $query->withExists(['candidatures as applied' => fn ($q) => $q->where('user_id', $request->user()->id)]);
         }
 

@@ -65,7 +65,7 @@ class RegisteredUserController extends Controller
 
         if ($user->role === 'entreprise') {
             return redirect()->route('entreprise.create')
-                ->with('success', 'Account created. Complete your entreprise profile.');
+                ->with('success', 'Compte créé. Complétez votre profil entreprise.');
         }
 
         return redirect()->route('dashboard');

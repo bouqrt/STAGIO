@@ -26,4 +26,9 @@ class Offre extends Model
     {
         return $this->hasMany(Candidature::class);
     }
+
+    public function readers()
+    {
+        return $this->belongsToMany(User::class, 'saved_offers');
+    }
 }

@@ -35,24 +35,33 @@ footer p{max-width:75ch}
 <body>
 <nav aria-label="Navigation principale">
 <div class="logo">Stagio<span>.</span></div>
-@auth
+@if(config('stagio.demo') && auth()->guest())
+<a href="#demo">Accès démo</a>
+@elseif(auth()->check())
 <a href="{{ route('dashboard') }}">Mon tableau de bord</a>
 @else
 <a href="{{ route('login') }}">Se connecter</a>
-@endauth
+@endif
 </nav>
 <main>
 <section>
 <small>Stages et alternances</small>
 <h1>Trouvez votre prochaine mission.</h1>
 <p>Choisissez un métier, une ville et un contrat. Envoyez votre CV à l’entreprise et suivez sa réponse sur Stagio.</p>
-<div class="actions">
-@auth
+<div class="actions" id="demo">
+@if(config('stagio.demo') && auth()->guest())
+<form method="post" action="{{ route('demo.start','student') }}">@csrf<button class="primary" style="border:0;font:inherit;cursor:pointer">Découvrir la démo</button></form>
+<a href="#entreprises">Je recrute</a>
+<small>Données fictives · Lecture seule</small>
+@elseif(auth()->check())
 <a class="primary" href="{{ route('offres.index') }}">Voir les offres</a>
+@if(config('stagio.demo'))
+<form method="post" action="{{ route('demo.start',auth()->user()->role==='student'?'entreprise':'student') }}">@csrf<button class="primary">Changer de profil</button></form>
+@endif
 @else
 <a class="primary" href="{{ route('register') }}">Créer mon compte</a>
 <a href="#entreprises">Je recrute</a>
-@endauth
+@endif
 </div>
 </section>
 <aside>
@@ -67,9 +76,11 @@ footer p{max-width:75ch}
 <footer id="entreprises">
 <strong>Vous recrutez des stagiaires ?</strong>
 <p>Présentez votre entreprise, publiez vos missions et consultez les CV reçus depuis votre espace de recrutement.</p>
-@guest
+@if(config('stagio.demo') && auth()->guest())
+<form method="post" action="{{ route('demo.start','entreprise') }}">@csrf<button class="primary" style="border:0;font:inherit;cursor:pointer">Explorer l’espace entreprise</button></form>
+@elseif(auth()->guest())
 <a href="{{ route('register') }}">Créer un compte entreprise</a>
-@endguest
+@endif
 </footer>
 </body>
 </html>

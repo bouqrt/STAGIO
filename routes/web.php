@@ -9,69 +9,19 @@ use App\Models\Offre;
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
+Route::post('/demo/{role}', function (string $role) {
+    abort_unless(config('stagio.demo'), 404);
+    $user = User::where('role', $role)->where('email', $role.'0@example.invalid')->firstOrFail();
+    auth()->login($user);
+    request()->session()->regenerate();
+    return redirect()->route('dashboard');
+})->whereIn('role', ['student','entreprise'])->middleware('throttle:15,1')->name('demo.start');
+
 Route::get('/', function () {
     return view('welcome');
 });
 
-Route::get('/dashboard', function () {
-    $user = auth()->user();
-
-    // Show global website statistics for the admin.
-    if ($user->role === 'admin') {
-        $stats = [
-            'users' => User::count(),
-            'students' => User::where('role', 'student')->count(),
-            'entreprises' => User::where('role', 'entreprise')->count(),
-            'offers' => Offre::count(),
-            'applications' => Candidature::count(),
-            'accepted' => Candidature::where('status', 'accepted')->count(),
-        ];
-
-        $recentUsers = User::latest()->take(5)->get();
-        $recentOffers = Offre::with('entreprise')->latest()->take(5)->get();
-        $recentCandidatures = Candidature::with(['user', 'offre'])->latest()->take(5)->get();
-
-        return view('dashboard', compact('stats', 'recentUsers', 'recentOffers', 'recentCandidatures'));
-    }
-
-    // Show simple entreprise data on the dashboard.
-    if ($user->role === 'entreprise') {
-        $entrepriseId = optional($user->entreprise)->id;
-
-        $recentCandidatures = Candidature::with(['user', 'offre'])
-            ->whereHas('offre', function ($query) use ($entrepriseId) {
-                $query->where('entreprise_id', $entrepriseId);
-            })
-            ->latest()
-            ->take(5)
-            ->get();
-
-        $stats = [
-            'offers' => Offre::where('entreprise_id', $entrepriseId)->count(),
-            'applications' => Candidature::whereHas('offre', function ($query) use ($entrepriseId) {
-                $query->where('entreprise_id', $entrepriseId);
-            })->count(),
-            'pending' => Candidature::where('status', 'pending')->whereHas('offre', function ($query) use ($entrepriseId) {
-                $query->where('entreprise_id', $entrepriseId);
-            })->count(),
-            'accepted' => Candidature::where('status', 'accepted')->whereHas('offre', function ($query) use ($entrepriseId) {
-                $query->where('entreprise_id', $entrepriseId);
-            })->count(),
-        ];
-
-        return view('dashboard', compact('stats', 'recentCandidatures'));
-    }
-
-    // Show simple student data on the dashboard.
-    $offres = Offre::where('is_published', true)->with('entreprise')->latest()->take(5)->get();
-    $candidatures = Candidature::with('offre')
-        ->where('user_id', $user->id)
-        ->latest()
-        ->take(5)
-        ->get();
-
-    return view('dashboard', compact('offres', 'candidatures'));
-})->middleware('auth')->name('dashboard');
+Route::get('/dashboard', \App\Http\Controllers\DashboardController::class)->middleware('auth')->name('dashboard');
 
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
@@ -84,8 +34,10 @@ Route::middleware(['auth', 'role:student'])->group(function () {
         return redirect()->route('dashboard');
     });
 
+    Route::get('/mes-candidatures/{id}/cv', [CandidatureController::class, 'showCv'])->name('student.cv');
+    Route::post('/favoris/{offre}', [OffreController::class, 'save'])->name('saved.toggle');
     // Show the current student's applications.
-    Route::get('/mes-candidatures', [CandidatureController::class, 'studentIndex'])->name('student.applications');
+    Route::get('/mes-candidatures', [CandidatureController::class, 'index'])->name('student.applications');
     // Store a new application for an offer.
     Route::post('/offres/{id}/apply', [CandidatureController::class, 'store'])->name('candidatures.store');
 });
@@ -103,6 +55,9 @@ Route::middleware(['auth', 'role:entreprise'])->group(function () {
     Route::get('/offres/create', [OffreController::class, 'create'])->name('offres.create');
     Route::post('/offres', [OffreController::class, 'store'])->name('offres.store');
 
+    Route::get('/offres/{offre}/edit', [OffreController::class, 'edit'])->name('offres.edit');
+    Route::put('/offres/{offre}', [OffreController::class, 'update'])->name('offres.update');
+    Route::delete('/offres/{offre}', [OffreController::class, 'destroy'])->name('offres.destroy');
     // Review and update received applications.
     Route::get('/entreprise/candidatures', [CandidatureController::class, 'index'])->name('entreprise.candidatures.index');
     Route::get('/entreprise/candidatures/{id}/cv', [CandidatureController::class, 'showCv'])->name('entreprise.candidatures.cv');

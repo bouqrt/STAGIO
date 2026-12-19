@@ -37,6 +37,6 @@ class EntrepriseController extends Controller
             'description' => $validated['description'] ?? null,
         ]);
 
-        return redirect()->route('dashboard')->with('success', 'Entreprise profile saved successfully.');
+        return redirect()->route('dashboard')->with('success', 'Profil entreprise enregistré.');
     }
 }
