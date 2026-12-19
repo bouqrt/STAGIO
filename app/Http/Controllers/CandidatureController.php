@@ -17,14 +17,14 @@ class CandidatureController extends Controller
             'cv' => 'required|mimes:pdf,doc,docx|max:2048',
         ]);
 
-        $offre = Offre::findOrFail($id);
+        $offre = Offre::where('is_published', true)->findOrFail($id);
 
         $alreadyApplied = Candidature::where('user_id', auth()->id())
             ->where('offre_id', $offre->id)
             ->exists();
 
         if ($alreadyApplied) {
-            return back()->with('error', 'You already applied to this offer.');
+            return back()->with('error', 'Vous avez déjà postulé à cette offre.');
         }
 
         $cvPath = $request->file('cv')->store('cvs', 'local');
@@ -37,7 +37,7 @@ class CandidatureController extends Controller
             'status' => 'pending',
         ]);
 
-        return back()->with('success', 'Application sent successfully.');
+        return back()->with('success', 'Candidature envoyée.');
     }
 
     // Show applications received by the connected entreprise.

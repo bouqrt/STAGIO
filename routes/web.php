@@ -63,7 +63,7 @@ Route::get('/dashboard', function () {
     }
 
     // Show simple student data on the dashboard.
-    $offres = Offre::latest()->take(5)->get();
+    $offres = Offre::where('is_published', true)->with('entreprise')->latest()->take(5)->get();
     $candidatures = Candidature::with('offre')
         ->where('user_id', $user->id)
         ->latest()

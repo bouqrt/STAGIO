@@ -41,18 +41,35 @@ class OffreController extends Controller
         return redirect()->route('offres.index')->with('success', 'Offer created successfully.');
     }
 
-    // Get all offers.
-    public function index()
-    {
-        $query = Offre::with('entreprise')->latest();
 
-        if (auth()->user()->role === 'entreprise') {
-            $entrepriseId = optional(auth()->user()->entreprise)->id;
-            $query->where('entreprise_id', $entrepriseId);
+    public function index(Request $request)
+    {
+        $filters = $request->validate([
+            'q' => 'nullable|string|max:100',
+            'location' => 'nullable|string|max:100',
+            'type' => 'nullable|in:stage,alternance',
+        ]);
+
+        $query = Offre::with('entreprise')->latest()->orderByDesc('id');
+        if ($request->user()->role === 'entreprise') {
+            $query->where('entreprise_id', $request->user()->entreprise?->id);
+        } elseif ($request->user()->role !== 'admin') {
+            $query->where('is_published', true);
+            $query->withExists(['candidatures as applied' => fn ($q) => $q->where('user_id', $request->user()->id)]);
         }
 
-        $offres = $query->get();
+        if (filled($filters['q'] ?? null)) {
+            $term = '%'.$filters['q'].'%';
+            $query->where(fn ($q) => $q->where('title', 'like', $term)
+                ->orWhereHas('entreprise', fn ($company) => $company->where('name', 'like', $term)));
+        }
+        if (filled($filters['location'] ?? null)) {
+            $query->where('location', 'like', '%'.$filters['location'].'%');
+        }
+        if (filled($filters['type'] ?? null)) {
+            $query->where('type', $filters['type']);
+        }
 
-        return view('offres.index', compact('offres'));
+        return view('offres.index', ['offres' => $query->paginate(12)->withQueryString()]);
     }
 }
