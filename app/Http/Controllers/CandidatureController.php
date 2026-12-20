@@ -6,7 +6,6 @@ use App\Models\Candidature;
 use App\Models\Offre;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 
 class CandidatureController extends Controller
 {
@@ -17,108 +16,86 @@ class CandidatureController extends Controller
             'cv' => 'required|mimes:pdf,doc,docx|max:2048',
         ]);
 
-        $offre = Offre::findOrFail($id);
+        $offre = Offre::where('is_published', true)->findOrFail($id);
 
         $alreadyApplied = Candidature::where('user_id', auth()->id())
             ->where('offre_id', $offre->id)
             ->exists();
 
         if ($alreadyApplied) {
-            return back()->with('error', 'You already applied to this offer.');
+            return back()->with('error', 'Vous avez déjà postulé à cette offre.');
         }
 
-        $cvPath = $request->file('cv')->store('cvs', 'public');
+        $cvPath = $request->file('cv')->store('cvs', 'local');
+        abort_unless($cvPath, 500, 'Unable to store the CV.');
 
-        Candidature::create([
-            'user_id' => auth()->id(),
-            'offre_id' => $offre->id,
-            'cv' => $cvPath,
-            'status' => 'pending',
-        ]);
-
-        return back()->with('success', 'Application sent successfully.');
+        try {
+            Candidature::create([
+                'user_id'=>auth()->id(), 'offre_id'=>$offre->id, 'cv'=>$cvPath, 'status'=>'pending',
+            ]);
+        } catch (\Throwable $error) {
+            Storage::disk('local')->delete($cvPath);
+            if ($error instanceof \Illuminate\Database\UniqueConstraintViolationException) {
+                return back()->with('error','Vous avez déjà postulé.');
+            }
+            throw $error;
+        }
+        return back()->with('success','Candidature envoyée.');
     }
 
-    // Show applications received by the connected entreprise.
-    public function index()
+    private function visible()
     {
-        $entrepriseId = optional(auth()->user()->entreprise)->id;
-
-        $candidatures = Candidature::with('user', 'offre')
-            ->whereHas('offre', function ($query) use ($entrepriseId) {
-                $query->where('entreprise_id', $entrepriseId);
-            })
-            ->latest()
-            ->get();
-
-        return view('entreprise.candidatures.index', compact('candidatures'));
+        $user = auth()->user();
+        return $user->role === 'student' ? $user->candidatures() :
+            Candidature::whereHas('offre', fn ($q)=>$q->where('entreprise_id',$user->entreprise?->id));
     }
 
-    // Show applications sent by the current student.
-    public function studentIndex()
+    public function index(Request $request)
     {
-        $candidatures = Candidature::with('offre')
-            ->where('user_id', auth()->id())
-            ->latest()
-            ->get();
-
-        return view('student.applications', compact('candidatures'));
+        $request->validate(['q'=>'nullable|string|max:100', 'status'=>'nullable|in:accepted,pending,refused']);
+        $company = $request->user()->role === 'entreprise';
+        $query = $this->visible()->with(['offre.entreprise','user']);
+        if ($request->filled('status')) {
+            $query->where('status',$request->status);
+        }
+        if ($request->filled('q')) {
+            $term = '%'.$request->q.'%';
+            $query->where(fn ($q)=>$q->whereHas('offre',fn ($o)=>$o->where('title','like',$term))
+                ->orWhereHas($company?'user':'offre.entreprise',fn ($u)=>$u->where('name','like',$term)));
+        }
+        $candidatures = $query->latest()->orderByDesc('id')->paginate(10)->withQueryString();
+        return view('applications',compact('candidatures','company'));
     }
 
-    // Stream a candidate CV only to the entreprise that owns the offer.
     public function showCv($id)
     {
-        $entrepriseId = optional(auth()->user()->entreprise)->id;
-
-        $candidature = Candidature::whereHas('offre', function ($query) use ($entrepriseId) {
-            $query->where('entreprise_id', $entrepriseId);
-        })->findOrFail($id);
-
-        if (! $candidature->cv || ! Storage::disk('public')->exists($candidature->cv)) {
-            abort(404);
+        $path = $this->visible()->findOrFail($id)->cv;
+        abort_unless($path && str_starts_with($path,'cvs/') && !str_contains($path,'..'),404);
+        $disk = Storage::disk('local');
+        if (!$disk->exists($path)) {
+            $disk = Storage::disk('public');
+            abort_unless($disk->exists($path),404);
         }
-
-        $path = Storage::disk('public')->path($candidature->cv);
-        $mimeType = Storage::disk('public')->mimeType($candidature->cv) ?? 'application/octet-stream';
-
-        return response()->file($path, [
-            'Content-Type' => $mimeType,
-            'Content-Disposition' => (new ResponseHeaderBag())->makeDisposition(
-                ResponseHeaderBag::DISPOSITION_INLINE,
-                basename($candidature->cv)
-            ),
+        return $disk->download($path, 'CV.'.pathinfo($path,PATHINFO_EXTENSION), [
+            'Cache-Control'=>'private, no-store', 'X-Content-Type-Options'=>'nosniff',
         ]);
     }
 
-    // Mark an application as accepted.
+    private function decide($id, string $status)
+    {
+        $item = $this->visible()->findOrFail($id);
+        $changed = Candidature::whereKey($item)->where('status','pending')->update(['status'=>$status]);
+        return $changed ? back()->with('success','Décision enregistrée.') :
+            back()->with('error','Une décision a déjà été enregistrée.');
+    }
+
     public function accept($id)
     {
-        $entrepriseId = optional(auth()->user()->entreprise)->id;
-
-        $candidature = Candidature::whereHas('offre', function ($query) use ($entrepriseId) {
-            $query->where('entreprise_id', $entrepriseId);
-        })->findOrFail($id);
-
-        $candidature->update([
-            'status' => 'accepted',
-        ]);
-
-        return back()->with('success', 'Application accepted successfully.');
+        return $this->decide($id,'accepted');
     }
 
-    // Mark an application as refused.
     public function refuse($id)
     {
-        $entrepriseId = optional(auth()->user()->entreprise)->id;
-
-        $candidature = Candidature::whereHas('offre', function ($query) use ($entrepriseId) {
-            $query->where('entreprise_id', $entrepriseId);
-        })->findOrFail($id);
-
-        $candidature->update([
-            'status' => 'refused',
-        ]);
-
-        return back()->with('success', 'Application refused successfully.');
+        return $this->decide($id,'refused');
     }
 }

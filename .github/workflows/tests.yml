@@ -3,6 +3,8 @@ name: Tests
 on:
   push:
     branches:
+      - main
+      - feature/portfolio-modernization
       - master
       - '*.x'
   pull_request:
@@ -42,6 +44,14 @@ jobs:
 
       - name: Generate app key
         run: php artisan key:generate
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci && npm run build
+      - run: npm audit && composer audit
 
       - name: Execute tests
         run: php artisan test
