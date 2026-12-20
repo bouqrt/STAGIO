@@ -1,59 +1,84 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Stagio
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Plateforme de recrutement de stagiaires et d’alternants développée par [Bouchra El Qartit](https://github.com/bouqrt) à YouCode.
 
-## About Laravel
+Les étudiants peuvent retrouver leurs candidatures sans fouiller dans leurs e-mails. Les recruteurs disposent d’une file de candidatures par entreprise et prennent une décision directement sur chaque dossier.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+![Espace étudiant](docs/screenshots/etudiant-1440.png)
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Découvrir le produit
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+La démo publique attend la validation de l’hébergeur. Pour essayer la même configuration localement avec Docker Compose, lancer `docker compose up --build demo` puis ouvrir [Stagio sur ce poste](http://localhost:8091). Choisir **Découvrir la démo** ou **Explorer l’espace entreprise**. La déconnexion ramène à l’accueil.
 
-## Learning Laravel
+La base SQLite dédiée contient 15 entreprises, 30 offres, 20 étudiants et 100 candidatures fictives. Aucun mot de passe à saisir. Les modifications, les inscriptions et les transferts de fichiers sont bloqués. Les données sont reconstruites lors du remplacement du conteneur.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+| Parcours | Fonctions | Captures |
+| --- | --- | --- |
+| Étudiant | Filtrer par entreprise, poste, lieu et contrat, sauvegarder une offre, déposer un CV et suivre la décision | [Catalogue](docs/screenshots/offres-1440.png) · [Suivi](docs/screenshots/suivi-1440.png) · [Mobile](docs/screenshots/etudiant-375.png) |
+| Entreprise | Présenter la société, gérer les annonces, consulter les CV et traiter les candidatures | [Tableau de bord](docs/screenshots/entreprise-1440.png) · [Recrutement](docs/screenshots/recrutement-1440.png) |
+| Administration | Consulter les comptes récents et les indicateurs agrégés | [Vue interne](docs/screenshots/administration-1440.png) |
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+Les captures d’administration et des formulaires d’écriture proviennent d’une base de test distincte. Aucun accès administrateur n’est proposé dans la démo.
 
-## Laravel Sponsors
+## Architecture
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+Laravel 12, PHP 8.2.30 ou supérieur, Blade, CSS, Vite, Eloquent et PHPUnit. Les routes appliquent les contrôles de session et de rôle. Les contrôleurs limitent les requêtes au propriétaire avant de charger les relations. Le catalogue et le suivi conservent les filtres lors de la pagination.
 
-### Premium Partners
+```mermaid
+erDiagram
+  USERS ||--o| ENTREPRISES : possede
+  ENTREPRISES ||--o{ OFFRES : publie
+  USERS ||--o{ CANDIDATURES : depose
+  OFFRES ||--o{ CANDIDATURES : recoit
+  USERS ||--o{ SAVED_OFFERS : enregistre
+  OFFRES ||--o{ SAVED_OFFERS : concerne
+```
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+Une candidature est unique par étudiant et par offre. Une décision définitive remplace uniquement un statut en attente. Une offre avec des candidatures peut être suspendue. Les CV sont limités à 2 Mo et servis en téléchargement privé au candidat ou à l’entreprise concernée.
 
-## Contributing
+## Installation locale avec écriture
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Exemple pour un terminal POSIX avec Composer 2, PHP et PDO SQLite, Node 22 et npm. Utiliser une base vide.
 
-## Code of Conduct
+```sh
+composer install
+cp .env.example .env
+php artisan key:generate
+touch database/database.sqlite
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Dans `.env`, définir `DB_CONNECTION=sqlite` et retirer la ligne `DB_DATABASE` pour utiliser le fichier par défaut. Conserver `STAGIO_DEMO=false`. Pour MySQL, renseigner les paramètres de connexion à une base dédiée. Le mode local écrit les e-mails dans le journal avec `MAIL_MAILER=log`.
 
-## Security Vulnerabilities
+```sh
+php artisan migrate
+npm ci
+npm run build
+php artisan serve
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Créer les comptes étudiant et entreprise depuis l’inscription. Pour tester le seeder séparément, utiliser un autre environnement avec `STAGIO_DEMO=true`, `DB_CONNECTION=demo`, `SESSION_DRIVER=file`, `CACHE_STORE=file`. Créer le fichier vide `database/demo.sqlite`, puis exécuter `php artisan migrate` et `php artisan db:seed --class=DemoSeeder`.
 
-## License
+## Qualité
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```sh
+php vendor/bin/phpunit
+composer audit
+npm audit
+npm run build
+```
+
+Les tests utilisent SQLite en mémoire. Ils couvrent notamment l’inscription par rôle, les filtres, l’unicité des candidatures, les autorisations de téléchargement et les restrictions de démo. La CI vérifie les versions PHP 8.2, 8.3 et 8.4.
+
+## Hébergement
+
+Pour la démo, importer `render.yaml` comme Blueprint Render depuis la branche de modernisation. Vérifier le tarif gratuit avant validation. Le point de contrôle est `/up`. La clé de session est générée au démarrage de la démo. Le redémarrage déconnecte les visiteurs.
+
+Pour une installation persistante, créer un fichier `.env` local avec une clé stable, un mot de passe PostgreSQL inédit, une URL HTTPS et les paramètres SMTP. Ne jamais le versionner. Lancer `docker compose --profile persistent up --build app`. Le port 8092 reste lié à localhost. Les volumes pg et cvs conservent les données PostgreSQL et les fichiers privés. Placer un proxy HTTPS devant Apache, activer `SESSION_SECURE_COOKIE=true` et sauvegarder les deux volumes. Ne pas utiliser de stockage éphémère pour des candidatures réelles.
+
+Avant de migrer une ancienne installation, sauvegarder les fichiers et la base. Rechercher les doublons de (user_id, offre_id) et les réconcilier avant la contrainte unique. Bloquer l’accès HTTP à storage/cvs sur le serveur. Exécuter `php artisan stagio:private-cvs` puis `php artisan stagio:private-cvs --apply` pour déplacer les anciens fichiers après vérification. Ne pas importer les exports historiques dans la démo.
+
+## Suite du projet
+
+Prévoir des notifications de décision, un historique des changements et une procédure de vérification des entreprises avant une ouverture à des recruteurs réels. La création d’un profil ne certifie pas l’identité de son entreprise.
+
+[Guide d’entretien](docs/INTERVIEW_GUIDE.md) · [Audit initial](PROJECT_AUDIT.md)
